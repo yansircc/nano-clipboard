@@ -90,13 +90,14 @@ launchctl unload ~/Library/LaunchAgents/com.nano-clipboard.plist
 
 - Polls the system clipboard every 0.5s
 - Stores up to 50 items (text and images)
+- Persists history to `~/.nano-clipboard/` (JSON + PNG files)
 - Deduplicates text entries
 - Restores focus to the previous app after selection
 - Full-width bottom sheet with 3-column list layout
 
 ## What it doesn't do
 
-- No persistence across restarts
+- No cloud sync — local persistence only
 - No global paste (writes to clipboard, you ⌘V yourself)
 - No rich text — plain text and images only
 - No Accessibility permission required for basic operation

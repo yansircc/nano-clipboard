@@ -5,10 +5,14 @@ import SwiftUI
 // ── Model ──────────────────────────────────────────────────────
 
 struct ClipItem: Identifiable {
-    let id = UUID()
+    let id: UUID
     let content: Content
-    let date = Date()
+    let date: Date
     enum Content { case text(String), image(NSImage) }
+
+    init(content: Content, id: UUID = UUID(), date: Date = Date()) {
+        self.id = id; self.content = content; self.date = date
+    }
 
     var ago: String {
         let s = max(0, Int(-date.timeIntervalSinceNow))
@@ -29,6 +33,15 @@ final class ClipboardManager: ObservableObject {
     private var changeCount: Int
     private let cap = 50
 
+    private static let dir: URL = {
+        let d = FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent(".nano-clipboard")
+        try? FileManager.default.createDirectory(at: d, withIntermediateDirectories: true)
+        return d
+    }()
+    private static let historyFile = dir.appendingPathComponent("history.json")
+
+    private struct Entry: Codable { let id: String, type: String, text: String?, date: Date }
+
     var filtered: [ClipItem] {
         guard !search.isEmpty else { return items }
         return items.filter {
@@ -46,7 +59,57 @@ final class ClipboardManager: ObservableObject {
 
     private init() {
         changeCount = NSPasteboard.general.changeCount
+        load()
         Timer.scheduledTimer(withTimeInterval: 0.5, repeats: true) { [weak self] _ in self?.poll() }
+    }
+
+    private func save() {
+        let entries = items.map { item -> Entry in
+            switch item.content {
+            case .text(let s):
+                return Entry(id: item.id.uuidString, type: "text", text: s, date: item.date)
+            case .image(let img):
+                if let tiff = img.tiffRepresentation,
+                   let rep = NSBitmapImageRep(data: tiff),
+                   let png = rep.representation(using: .png, properties: [:]) {
+                    try? png.write(to: Self.dir.appendingPathComponent("\(item.id.uuidString).png"))
+                }
+                return Entry(id: item.id.uuidString, type: "image", text: nil, date: item.date)
+            }
+        }
+        let enc = JSONEncoder(); enc.dateEncodingStrategy = .iso8601
+        if let data = try? enc.encode(entries) { try? data.write(to: Self.historyFile) }
+
+        // Clean orphaned image files
+        let validIDs = Set(items.compactMap {
+            if case .image = $0.content { return $0.id.uuidString }; return nil
+        })
+        if let files = try? FileManager.default.contentsOfDirectory(at: Self.dir, includingPropertiesForKeys: nil) {
+            for f in files where f.pathExtension == "png" {
+                if !validIDs.contains(f.deletingPathExtension().lastPathComponent) {
+                    try? FileManager.default.removeItem(at: f)
+                }
+            }
+        }
+    }
+
+    private func load() {
+        guard let data = try? Data(contentsOf: Self.historyFile) else { return }
+        let dec = JSONDecoder(); dec.dateDecodingStrategy = .iso8601
+        guard let entries = try? dec.decode([Entry].self, from: data) else { return }
+        items = entries.compactMap { e in
+            guard let uuid = UUID(uuidString: e.id) else { return nil }
+            switch e.type {
+            case "text":
+                guard let t = e.text else { return nil }
+                return ClipItem(content: .text(t), id: uuid, date: e.date)
+            case "image":
+                let url = Self.dir.appendingPathComponent("\(e.id).png")
+                guard let img = NSImage(contentsOf: url), img.isValid else { return nil }
+                return ClipItem(content: .image(img), id: uuid, date: e.date)
+            default: return nil
+            }
+        }
     }
 
     private func poll() {
@@ -64,6 +127,7 @@ final class ClipboardManager: ObservableObject {
             items.insert(ClipItem(content: .image(img)), at: 0)
         } else { return }
         if items.count > cap { items = Array(items.prefix(cap)) }
+        save()
     }
 
     func paste(_ item: ClipItem) {
@@ -77,6 +141,7 @@ final class ClipboardManager: ObservableObject {
         if let i = items.firstIndex(where: { $0.id == item.id }) {
             items.insert(items.remove(at: i), at: 0)
         }
+        save()
     }
 
     enum Dir { case up, down, left, right }
@@ -106,10 +171,11 @@ final class ClipboardManager: ObservableObject {
         guard sel < f.count else { return }
         items.removeAll { $0.id == f[sel].id }
         sel = min(sel, max(filtered.count - 1, 0))
+        save()
     }
 
     func reset() { search = ""; sel = 0 }
-    func clear() { items.removeAll(); sel = 0 }
+    func clear() { items.removeAll(); sel = 0; save() }
 }
 
 // ── SwiftUI ────────────────────────────────────────────────────
@@ -370,7 +436,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 // `nano-clipboard --foreground` stays attached (for LaunchAgent / debugging)
 if !CommandLine.arguments.contains("--foreground") {
     let task = Process()
-    task.executableURL = URL(fileURLWithPath: CommandLine.arguments[0])
+    var pathBuf = [CChar](repeating: 0, count: 1024)
+    var pathSize: UInt32 = 1024
+    _NSGetExecutablePath(&pathBuf, &pathSize)
+    task.executableURL = URL(fileURLWithPath: String(cString: pathBuf))
     task.arguments = ["--foreground"]
     task.standardInput = FileHandle.nullDevice
     task.standardOutput = FileHandle.nullDevice
