@@ -366,6 +366,25 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
 // ── Main ───────────────────────────────────────────────────────
 
+// Auto-background: `nano-clipboard` returns immediately,
+// `nano-clipboard --foreground` stays attached (for LaunchAgent / debugging)
+if !CommandLine.arguments.contains("--foreground") {
+    let task = Process()
+    task.executableURL = URL(fileURLWithPath: CommandLine.arguments[0])
+    task.arguments = ["--foreground"]
+    task.standardInput = FileHandle.nullDevice
+    task.standardOutput = FileHandle.nullDevice
+    task.standardError = FileHandle.nullDevice
+    do {
+        try task.run()
+        print("nano-clipboard running (pid \(task.processIdentifier))")
+    } catch {
+        fputs("failed to start: \(error.localizedDescription)\n", stderr)
+        exit(1)
+    }
+    exit(0)
+}
+
 let app = NSApplication.shared
 let d = AppDelegate()
 app.delegate = d
