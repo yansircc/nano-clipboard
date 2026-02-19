@@ -1,6 +1,6 @@
 # Nano-clipboard
 
-A minimal clipboard manager for macOS. Single file, zero dependencies, ~380 lines of Swift.
+A minimal clipboard manager for macOS. Single file, zero dependencies, ~460 lines of Swift.
 
 Text and image history in a keyboard-driven bottom sheet panel.
 
