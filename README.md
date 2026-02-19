@@ -6,6 +6,17 @@ Text and image history in a keyboard-driven bottom sheet panel.
 
 ## Install
 
+### Download binary (universal)
+
+Grab the latest release from [Releases](https://github.com/yansir/nano-clipboard/releases), then:
+
+```bash
+tar xzf nano-clipboard-macos-universal.tar.gz
+cp nano-clipboard /usr/local/bin/
+```
+
+### Build from source
+
 ```bash
 git clone https://github.com/yansir/nano-clipboard.git
 cd nano-clipboard

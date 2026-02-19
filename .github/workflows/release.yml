@@ -1,0 +1,62 @@
+name: Release
+
+on:
+  push:
+    tags:
+      - "v*"
+
+jobs:
+  build:
+    runs-on: macos-14
+    strategy:
+      matrix:
+        include:
+          - arch: arm64
+            sdk_arch: arm64
+          - arch: x86_64
+            sdk_arch: x86_64
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Build release (${{ matrix.arch }})
+        run: swift build -c release --arch ${{ matrix.sdk_arch }}
+
+      - name: Prepare artifact
+        run: |
+          cp .build/release/nano-clipboard nano-clipboard-${{ matrix.arch }}
+          chmod +x nano-clipboard-${{ matrix.arch }}
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: nano-clipboard-${{ matrix.arch }}
+          path: nano-clipboard-${{ matrix.arch }}
+
+  release:
+    needs: build
+    runs-on: macos-14
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: artifacts
+
+      - name: Create universal binary
+        run: |
+          lipo -create \
+            artifacts/nano-clipboard-arm64/nano-clipboard-arm64 \
+            artifacts/nano-clipboard-x86_64/nano-clipboard-x86_64 \
+            -output nano-clipboard
+          chmod +x nano-clipboard
+          file nano-clipboard
+          tar czf nano-clipboard-macos-universal.tar.gz nano-clipboard
+
+      - name: Create release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "${{ github.ref_name }}" \
+            nano-clipboard-macos-universal.tar.gz \
+            --repo "${{ github.repository }}" \
+            --title "Nano-clipboard ${{ github.ref_name }}" \
+            --generate-notes
